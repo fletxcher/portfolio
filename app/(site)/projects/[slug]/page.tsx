@@ -101,7 +101,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[slug]">) 
           <span className="text-primary">$</span> open --project {project.slug}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
-          {project.deployedUrl ? (
+          {project.deployedUrl && (
             <a
               href={project.deployedUrl}
               target="_blank"
@@ -110,12 +110,6 @@ export default async function ProjectPage(props: PageProps<"/projects/[slug]">) 
             >
               <ExternalLinkIcon /> View deployed project
             </a>
-          ) : (
-            <span
-              className={buttonVariants({ size: "lg", variant: "secondary", className: "pointer-events-none opacity-60" })}
-            >
-              <ExternalLinkIcon /> Deployed link coming soon
-            </span>
           )}
           <a
             href={project.repoUrl}

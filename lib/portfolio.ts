@@ -76,7 +76,7 @@ export type Project = {
   content: Block[]
 }
 
-export const projects: Project[] = [
+const allProjects: Project[] = [
   {
     slug: "icarus",
     title: "Icarus",
@@ -166,6 +166,287 @@ return graph.compile()`,
     { "source": "/(.*)",     "destination": { "service": "frontend" } }
   ]
 }`,
+      },
+    ],
+  },
+  {
+    slug: "spectra",
+    title: "Spectra",
+    summary:
+      "A benchmark for finding steady operating points in noisy gas turbine data and grouping them into named regimes, built on a Cantera simulator.",
+    date: "2026-10-07",
+    readTime: "8 min read",
+    category: "Time Series",
+    tags: ["Python", "Cantera", "scikit-learn", "indsl", "Parquet"],
+    status: "Open source",
+    highlight: "200 simulated runs · 181,530 steady points",
+    deployedUrl: null,
+    repoUrl: "https://github.com/fletxcher/spectra",
+    content: [
+      { type: "h2", text: "The question" },
+      {
+        type: "p",
+        text: "SPECTRA stands for Steady Point Extraction and Clustering for Transient Regime Analysis. Gas turbines rarely sit still: demand moves, operators re-dispatch, and disturbances come and go. If you want to learn from the periods when a unit is genuinely at a steady operating point, you first have to find them in noisy sensor data, then work out which of those points belong together. I wanted to know how well off-the-shelf methods do at both jobs.",
+      },
+      { type: "h2", text: "Phase 1: simulating labelled data" },
+      {
+        type: "p",
+        text: "Real plant data has no ground truth, so I built it. Each run simulates one gas turbine combustion chamber as a 0-D Cantera reactor network (GRI-Mech 3.0 chemistry, CH4/H2 fuel blends) for 30 days at 15 second resolution, following realistic grid demand for one of nine world regions. Engine parameters are Latin-hypercube sampled across 200 runs.",
+      },
+      {
+        type: "ul",
+        items: [
+          "Irregular dispatch: about 580 setpoint changes per run, each ramped at 2 to 6% of full load per minute.",
+          "1 to 3 disturbances a day: load runbacks, fuel-heating-value shifts and combustion-dynamics oscillations.",
+          "Continuous AGC wander, modelled as an Ornstein-Uhlenbeck process on load.",
+          "Every sample carries a ground-truth steady label, plus a noisy observed trace to score detectors against.",
+        ],
+      },
+      {
+        type: "p",
+        text: "A solving trick made this tractable. The combustor's residence time is a few milliseconds, about 1000 times shorter than the sample interval, so each sample is solved directly for steady state instead of integrating through time. It matches full time integration to 0.012 K at the 99th percentile and cut a run from about 24 minutes to about 100 seconds.",
+      },
+      { type: "h2", text: "Phase 2: detecting steady windows" },
+      {
+        type: "p",
+        text: "The goal was to detect continuous steady windows of at least 60 seconds in the noisy trace. The ground truth requires every sample in the preceding 60 seconds to be steady, which is a time-based rolling AND.",
+      },
+      {
+        type: "code",
+        lang: "python",
+        filename: "src/eval/labels.py",
+        code: `def steady_window_label(is_steady: pd.Series, window_seconds: int = WINDOW_SECONDS) -> pd.Series:
+    """True at t iff \`is_steady\` has been continuously True for every sample
+    in the preceding \`window_seconds\` (a time-based rolling AND)."""
+    as_int = is_steady.astype(int)
+    rolling_min = as_int.rolling(f"{window_seconds}s").min()
+    return rolling_min.fillna(0).astype(bool)`,
+      },
+      {
+        type: "p",
+        text: "I ran all eight univariate detectors in Cognite's indsl library, plus calibrated variants and an always-steady baseline, over four channels on 195 runs. Accuracy and F1 are misleading here: 93.5% of samples are truly steady, so a detector that always says steady scores an F1 of 0.965 without detecting anything. The headline metric is MCC (Matthews correlation coefficient), where any constant predictor scores exactly 0.",
+      },
+      { type: "h2", text: "What I found" },
+      {
+        type: "p",
+        text: "The honest result is a negative one. No detector reliably finds steady windows on this data: the best overall MCC was 0.22 (ED-Pelt change-point detection), and no balanced accuracy exceeded 0.573.",
+      },
+      {
+        type: "ul",
+        items: [
+          "The detectors resolve hours but the transients last minutes. ED-Pelt segments ran a median of 85 minutes, while the true transient gaps had a median length of 2 minutes.",
+          "One day of data scored the same as a full month, within 0.05 MCC for the best method per channel.",
+          "Region made no difference. Difficulty is set by AGC amplitude and sensor noise.",
+          "Chamber pressure is useless to every method, since the controller holds it near target.",
+          "An earlier, idealised dataset gave great F1 scores that did not survive realistic data. The plateaus were so clean that any detector could find them.",
+        ],
+      },
+      { type: "h2", text: "Phase 3: grouping steady points" },
+      {
+        type: "p",
+        text: "Using the ground-truth steady windows, each contiguous stretch becomes one steady point summarised by its mean temperature, pressure, flows, equivalence ratio, load, NOx and CO. That gives 181,530 points across the 200 runs. Each run is clustered independently with HDBSCAN, which picks the number of clusters itself and flags ambiguous points as noise, and cross-checked against KMeans with k chosen by silhouette score.",
+      },
+      {
+        type: "code",
+        lang: "python",
+        filename: "src/cluster/cluster.py",
+        code: `X_scaled = StandardScaler().fit_transform(points[FEATURE_COLUMNS].to_numpy())
+
+min_cluster_size = max(3, len(points) // 20)
+hdb_labels = HDBSCAN(min_cluster_size=min_cluster_size).fit_predict(X_scaled)
+
+best_k, best_score, best_labels = None, -1.0, None
+for k in k_range:
+    labels = KMeans(n_clusters=k, n_init=10, random_state=0).fit_predict(X_scaled)
+    score = silhouette_score(X_scaled, labels)
+    if score > best_score:
+        best_k, best_score, best_labels = k, score, labels`,
+      },
+      {
+        type: "p",
+        text: "Clusters are then ranked by mean load fraction and given readable names (Minimum Load through Peak Load), so a run that resolves into two regimes and one that resolves into six use consistent vocabulary. KMeans settled on k=2 for 194 of 200 runs because the steady points fill the load range almost continuously. HDBSCAN found 2 to 5 regimes and correctly left fuel-shift and runback plateaus out of the load bands.",
+      },
+      { type: "h2", text: "Limits" },
+      {
+        type: "p",
+        text: "This is a simplified model built to generate realistic shapes of transient and steady behaviour, not a validated performance or emissions tool. It is a single well-stirred reactor, the combustor starts pre-ignited, and the 0-D NOx and CO values should be read as relative trends rather than compliance-grade figures.",
+      },
+    ],
+  },
+  {
+    slug: "axc1d",
+    title: "AXC1D",
+    summary:
+      "A 1D meanline axial compressor design tool that predicts off-design performance in seconds, with a guided web workflow for building input decks.",
+    date: "2026-09-08",
+    readTime: "6 min read",
+    category: "Engineering Software",
+    tags: ["Python", "FastAPI", "Next.js", "Tailwind", "shadcn/ui"],
+    status: "Deployed",
+    highlight: "NASA STGSTK method · seconds per sweep",
+    deployedUrl: "https://axc1d.vercel.app",
+    repoUrl: "https://github.com/fletxcher/axc1d",
+    content: [
+      { type: "h2", text: "What it does" },
+      {
+        type: "p",
+        text: "AXC1D predicts how a multistage axial compressor performs away from its design point: at different speeds, flows and blade settings. It is a Python implementation of the 1D meanline stage-stacking method from NASA Technical Paper 2020 (1982), STGSTK by Ronald J. Steinke. It trades the cost of 3D CFD for estimates that take seconds, and the method is documented to land within 3 to 5% of test data. It is not a substitute for 3D CFD.",
+      },
+      { type: "h2", text: "Stage stacking" },
+      {
+        type: "p",
+        text: "The method collapses the 3D blade flow into one meanline at the RMS radius. Each stage is described by a pressure rise curve psi(phi) and an efficiency curve eta(phi), both functions of flow coefficient. Stages are stacked so that each outlet feeds the next inlet, and a mass-flow iteration enforces continuity.",
+      },
+      {
+        type: "ul",
+        items: [
+          "Read the geometry, blade angles, design points and option flags.",
+          "Work out design-point velocity triangles and reference phi, psi and eta for every stage.",
+          "Build each stage's eta(phi) and psi(phi) characteristics, applying off-design corrections for flow deviation, blade reset and speed where flagged.",
+          "For every case and flow point, step through the stages: look up eta and psi, compute the velocity triangles, then the exit total temperature and pressure, and carry continuity forward.",
+        ],
+      },
+      { type: "h2", text: "Characteristic curves" },
+      {
+        type: "p",
+        text: "Where a stage has no measured curve, the solver builds one around its design point. The efficiency curve falls off quadratically toward stall at 60% of design flow and toward choke at 140%, with efficiency dropping to 90% and 80% of its design value at those limits.",
+      },
+      {
+        type: "code",
+        lang: "python",
+        filename: "backend/services.py",
+        code: `def cseta(self):
+    """Stage adiabatic efficiency curve vs. flow coefficient."""
+    phi_stall_fraction = 0.6
+    phi_choke_fraction = 1.4
+    for i in range(self.nsta):
+        phi_d, eta_d = self.phiref[i], self.etaref[i]
+        phi_s, phi_c = phi_d * phi_stall_fraction, phi_d * phi_choke_fraction
+        eta_s, eta_c = 0.9 * eta_d, 0.8 * eta_d
+        ...
+                if phi <= phi_d:
+                    xx = min(1.0, max(0.0, (phi_d - phi) / (phi_d - phi_s)))
+                    eta = eta_d - (eta_d - eta_s) * xx ** 2
+                else:
+                    xx = min(1.0, max(0.0, (phi - phi_d) / (phi_c - phi_d)))
+                    eta = eta_d - (eta_d - eta_c) * xx ** 2`,
+      },
+      { type: "h2", text: "Architecture" },
+      {
+        type: "p",
+        text: "The solver lives in a FastAPI service with Pydantic schemas, and a Next.js 16 workspace talks to it. The frontend posts an input deck to the solve endpoint and renders the results it gets back. The request and response shapes are defined once on each side and kept in sync.",
+      },
+      {
+        type: "code",
+        lang: "python",
+        filename: "backend/services.py",
+        code: `def run_analysis(cfg: AnalysisConfig) -> AnalysisResults:
+    """Full stage-stacking performance sweep."""
+    start = time.perf_counter()
+    sweep = Solver().run(api_config_to_solver_dict(cfg))
+    runtime_ms = round((time.perf_counter() - start) * 1000)
+    return _map_sweep_to_results(sweep, cfg, runtime_ms)`,
+      },
+      { type: "h2", text: "The workspace" },
+      {
+        type: "p",
+        text: "An input deck for a compressor has a lot of numbers, so the frontend breaks it into a seven-step guided workflow: parameters, deviation flags and units, gas properties, per-stage geometry, efficiency and bleed tables, characteristic curve points, and a review step with readiness checks before you run. Steps can be revisited in any order, and the deck and last results persist in the browser.",
+      },
+      {
+        type: "p",
+        text: "The results page shows compressor and efficiency maps with one line per case, a per-stage explorer of outlet total pressure and temperature, and the full operating-point table, with JSON, CSV and text export.",
+      },
+      { type: "h2", text: "Limits" },
+      {
+        type: "p",
+        text: "A meanline model only knows what its empirical correlations know, so it is a fast tool for exploring a design space and narrowing candidates, not a final answer. Persisted runs live in an in-process store, which is the one place a database would slot in later.",
+      },
+    ],
+  },
+  {
+    slug: "raven",
+    title: "Raven",
+    summary:
+      "A live aircraft globe whose forecasts correct themselves as they are scored, with per-flight fuel, emissions and punctuality estimates.",
+    date: "2026-11-27",
+    readTime: "7 min read",
+    category: "Continual Learning",
+    tags: ["Python", "FastAPI", "Next.js", "MapLibre", "Cantera", "PostgreSQL"],
+    status: "Open source",
+    highlight: "Test-time adaptation · live OpenSky feed",
+    deployedUrl: null,
+    repoUrl: "https://github.com/fletxcher/raven",
+    content: [
+      { type: "h2", text: "What it is" },
+      {
+        type: "p",
+        text: "Raven is a live globe of aircraft over the contiguous US. Every flight is a dot coloured by altitude; click one and the map zooms in, follows it smoothly between feed updates and draws its forecast path. Underneath is a pipeline that predicts where each aircraft will be, scores itself against what actually happened, and adjusts.",
+      },
+      { type: "h2", text: "Forecasts that adapt" },
+      {
+        type: "p",
+        text: "The base model is a constant-velocity forecast at 30, 60 and 120 seconds. On its own it is blind to manoeuvres and to anything systematic in how the fleet is moving. So I wrapped it in a test-time adaptation layer: every forecast is stored, and when the true position arrives after the target time, the error becomes a training signal. This is delayed supervision, with no labels needed beyond waiting.",
+      },
+      {
+        type: "p",
+        text: "The correction is learned in each aircraft's own frame (along-track and cross-track), scaled by distance flown, at two speeds. A slow global correction per horizon absorbs fleet-wide shift, and a fast per-aircraft correction picks up that plane's current manoeuvre. Updates are Huber-clipped so a single sharp turn cannot drag the correction around.",
+      },
+      {
+        type: "code",
+        lang: "python",
+        filename: "adaptation/tta.py",
+        code: `def _correction(self, icao: str, h: int) -> tuple[float, float]:
+    g = self.s.global_theta[h]
+    a = self.s.per_aircraft.get((icao, h), (0.0, 0.0))
+    c = [max(-self.max_frac, min(self.max_frac, g[i] + a[i])) for i in range(2)]
+    return c[0], c[1]`,
+      },
+      {
+        type: "p",
+        text: "A Page-Hinkley detector watches the normalised base error and flags drift, so the system can tell when the traffic it is predicting has changed character.",
+      },
+      {
+        type: "code",
+        lang: "python",
+        filename: "adaptation/tta.py",
+        code: `def update(self, x: float) -> bool:
+    self.n += 1
+    self.mean += (x - self.mean) / self.n
+    self.cum += x - self.mean - self.delta
+    self.cum_min = min(self.cum_min, self.cum)
+    drift = (self.cum - self.cum_min) > self.threshold
+    if drift:
+        self.n, self.mean, self.cum, self.cum_min = 0, 0.0, 0.0, 0.0
+    return drift`,
+      },
+      { type: "h2", text: "How well does it work?" },
+      {
+        type: "p",
+        text: "Modestly, and I would rather say so. Replayed over 24 minutes of recorded traffic, adaptation beats the baseline by about 2% at each horizon. I also tried adding a turn-rate feature, measured that it made things worse, and dropped it.",
+      },
+      { type: "h2", text: "Fuel, emissions and punctuality" },
+      {
+        type: "ul",
+        items: [
+          "Jet emissions come from the ICAO Engine Emissions Databank (via OpenAP), extended to cruise with Boeing Fuel Flow Method 2.",
+          "Turboprops, helicopters and piston engines use a Cantera combustor model calibrated against turbofans, and are labelled low confidence. On 20 turbofans the fit had never seen, NOx was typically within 1.3x and CO within 1.4x, though the worst tenth can be several times off.",
+          "On-time probability comes from a model trained on 12 months of US DOT data. On a month it never saw it reaches an AUC of 0.69, covering only the 12 US reporting carriers.",
+          "Aircraft details come from the FAA registry and OpenSky's aircraft database, with owner names and addresses deliberately not imported.",
+        ],
+      },
+      {
+        type: "p",
+        text: "Roughly 57% of aircraft in a US snapshot get a fuel model. Newer engines such as the A320neo and 737 MAX read 15 to 35% below published burn rates, so those numbers are lower bounds.",
+      },
+      { type: "h2", text: "Architecture" },
+      {
+        type: "p",
+        text: "A FastAPI backend polls OpenSky, runs the forecasting and adaptation, and serves the estimators. A Next.js 16 frontend with shadcn/ui and MapLibre draws the globe. Data lives in SQLite today, with PostgreSQL schemas and a migration script ready. OpenSky's free tier allows 400 credits a day, so with no account the feed refreshes about every 16 minutes, and the app says so when it hits the limit instead of failing silently.",
+      },
+      { type: "h2", text: "Status" },
+      {
+        type: "p",
+        text: "Raven runs locally but is not deployed. The backend assumes a persistent filesystem and runs the poller as a background loop, which does not survive serverless hosting, so finishing the move to PostgreSQL and running the poller as an always-on worker are the open steps.",
       },
     ],
   },
@@ -319,6 +600,11 @@ for t0, p_atm, phi in tqdm(variables, total=25**3):
     ],
   },
 ]
+
+// oldest to newest
+export const projects: Project[] = [...allProjects].sort((a, b) =>
+  a.date.localeCompare(b.date)
+)
 
 export function getProject(slug: string) {
   return projects.find((p) => p.slug === slug)
