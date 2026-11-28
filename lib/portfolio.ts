@@ -4,50 +4,10 @@ export const profile = {
   name: "Fletcher Giddens",
   role: "Data Science Student",
   school: "University of Central Florida",
-  tagline:
-    "I build machine learning models for engineering problems, from physics-informed neural networks and combustion surrogates to AI agents that run real solvers. Currently a Combustion R&D intern at Siemens Energy.",
-  email: "fletxcher@gmail.com",
   github: "https://github.com/fletxcher",
+  gpa: "3.7",
+  graduation: "May 2027",
 }
-
-export const stats = [
-  {
-    label: "GPA",
-    value: "3.7",
-    delta: "B.S.",
-    note: "Data Science, UCF",
-    sub: "Expected May 2027",
-  },
-  {
-    label: "Rig Data Turnaround",
-    value: "99.2%",
-    delta: "faster",
-    note: "Days down to minutes",
-    sub: "Adopted by 15+ engineers & managers",
-  },
-  {
-    label: "Surrogate Speedup",
-    value: "~1000×",
-    delta: "R² 0.99",
-    note: "Ignition-Net vs. direct simulation",
-    sub: "Seconds down to milliseconds",
-  },
-  {
-    label: "Resumes Processed",
-    value: "500+",
-    delta: "< 3 hrs",
-    note: "LLM parsing and ranking pipeline",
-    sub: "Structured into Oracle DB",
-  },
-]
-
-// Headline metrics from the three projects and the Siemens classifier.
-export const modelMetrics = [
-  { model: "Ignition-Net (R²)", value: 0.99 },
-  { model: "BreakPoint (R²)", value: 0.96 },
-  { model: "Rig classifier (recall)", value: 0.84 },
-  { model: "Rig classifier (window F1)", value: 0.7 },
-]
 
 export const experience = [
   {
@@ -128,7 +88,7 @@ export const projects: Project[] = [
     tags: ["LangGraph", "FastAPI", "Next.js", "MongoDB", "Git"],
     status: "Deployed",
     highlight: "8+ tools · 4 model providers",
-    deployedUrl: null,
+    deployedUrl: "https://icarus-eta-eight.vercel.app",
     repoUrl: "https://github.com/fletxcher/icarus",
     content: [
       { type: "h2", text: "The idea" },

@@ -3,9 +3,8 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeftIcon, ExternalLinkIcon, GitBranchIcon } from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
+import { CodeBlock } from "@/components/code-block"
 import { buttonVariants } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
 import { formatDate, getProject, projects } from "@/lib/portfolio"
 
 export function generateStaticParams() {
@@ -28,86 +27,92 @@ export default async function ProjectPage(props: PageProps<"/projects/[slug]">) 
   if (!project) notFound()
 
   return (
-    <article className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:py-10 lg:px-6">
+    <article className="flex w-full flex-col gap-8 py-10">
       <Link
         href="/projects"
-        className={buttonVariants({ variant: "ghost", size: "sm", className: "self-start -ml-2" })}
+        className="self-start text-sm text-muted-foreground transition-colors hover:text-primary"
       >
-        <ArrowLeftIcon /> All projects
+        <ArrowLeftIcon className="mr-1 inline size-4" />
+        cd ../projects
       </Link>
 
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <Badge variant="outline">{project.category}</Badge>
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="rounded-full border border-primary/40 px-2.5 py-0.5 text-primary">
+            {project.category}
+          </span>
           <span>{formatDate(project.date)}</span>
           <span>·</span>
           <span>{project.readTime}</span>
         </div>
-        <h2 className="text-4xl font-semibold tracking-tight">{project.title}</h2>
-        <p className="text-lg text-muted-foreground">{project.summary}</p>
+        <h1 className="glow-text text-4xl font-semibold tracking-tight sm:text-5xl">
+          {project.title}
+        </h1>
+        <p className="text-lg leading-8 text-muted-foreground">{project.summary}</p>
         <div className="flex flex-wrap gap-1.5">
           {project.tags.map((t) => (
-            <Badge key={t} variant="secondary">
+            <span key={t} className="rounded bg-secondary px-2 py-1 text-xs text-muted-foreground">
               {t}
-            </Badge>
+            </span>
           ))}
         </div>
+        <p className="border-l-2 border-primary pl-3 text-sm text-muted-foreground">
+          {project.highlight}
+        </p>
       </header>
 
-      <Separator />
-
-      <div className="flex flex-col gap-4 leading-7">
+      <div className="flex flex-col gap-5 leading-7">
         {project.content.map((block, i) => {
           switch (block.type) {
             case "h2":
               return (
-                <h3 key={i} className="mt-4 text-2xl font-semibold tracking-tight">
+                <h2 key={i} className="mt-6 flex items-center gap-2 text-2xl font-semibold tracking-tight">
+                  <span className="text-primary">##</span>
                   {block.text}
-                </h3>
+                </h2>
               )
             case "p":
-              return <p key={i}>{block.text}</p>
+              return (
+                <p key={i} className="text-foreground/85">
+                  {block.text}
+                </p>
+              )
             case "ul":
               return (
-                <ul key={i} className="ml-6 list-disc space-y-1.5">
+                <ul key={i} className="space-y-2 text-foreground/85">
                   {block.items.map((item) => (
-                    <li key={item}>{item}</li>
+                    <li key={item} className="flex gap-3">
+                      <span className="text-primary">›</span>
+                      <span>{item}</span>
+                    </li>
                   ))}
                 </ul>
               )
             case "code":
               return (
-                <figure key={i} className="overflow-hidden rounded-lg border bg-muted/40">
-                  <figcaption className="flex items-center justify-between border-b px-4 py-2 font-mono text-xs text-muted-foreground">
-                    <span>{block.filename ?? block.lang}</span>
-                    <span>{block.lang}</span>
-                  </figcaption>
-                  <pre className="overflow-x-auto p-4 text-sm leading-6">
-                    <code className="font-mono">{block.code}</code>
-                  </pre>
-                </figure>
+                <CodeBlock key={i} code={block.code} lang={block.lang} filename={block.filename} />
               )
           }
         })}
       </div>
 
-      <Separator className="mt-4" />
-
-      <footer className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Check it out</h3>
-        <div className="flex flex-wrap gap-3">
+      <footer className="mt-8 rounded-xl border bg-card p-6">
+        <p className="text-sm text-muted-foreground">
+          <span className="text-primary">$</span> open --project {project.slug}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
           {project.deployedUrl ? (
             <a
               href={project.deployedUrl}
               target="_blank"
               rel="noreferrer"
-              className={buttonVariants()}
+              className={buttonVariants({ size: "lg" })}
             >
               <ExternalLinkIcon /> View deployed project
             </a>
           ) : (
             <span
-              className={buttonVariants({ variant: "secondary", className: "pointer-events-none opacity-60" })}
+              className={buttonVariants({ size: "lg", variant: "secondary", className: "pointer-events-none opacity-60" })}
             >
               <ExternalLinkIcon /> Deployed link coming soon
             </span>
@@ -116,7 +121,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[slug]">) 
             href={project.repoUrl}
             target="_blank"
             rel="noreferrer"
-            className={buttonVariants({ variant: "outline" })}
+            className={buttonVariants({ size: "lg", variant: "outline" })}
           >
             <GitBranchIcon /> View on GitHub
           </a>
